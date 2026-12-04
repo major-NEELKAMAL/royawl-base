@@ -54,8 +54,6 @@ pipeline {
                     set -e
                     java -version
                     mysqldump --version
-                    ffmpeg -version | head -n 1
-                    ls /usr/lib/jni/libopencv_java*.so
                   '
                   # Removes leftover intermediate layers without affecting tagged images
                   docker image prune -f

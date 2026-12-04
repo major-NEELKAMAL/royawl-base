@@ -4,10 +4,9 @@ LABEL com.aryanlab.protected="true"
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# Base for royawljob only: mysqldump for the database backups. royawl-api
+# builds FROM eclipse-temurin directly and installs ffmpeg itself.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libopencv-dev \
-    libopencv-java \
-    ffmpeg \
     mysql-client \
     && rm -rf /var/lib/apt/lists/* \
     && mysqldump --version
