@@ -7,6 +7,10 @@ pipeline {
 
   environment {
     IMAGE_NAME = "com.aryanlab.royawl/royawl-base:latest"
+    REMOTE_IP = credentials('test-server-ip')
+    SSH_CRED_ID = "test-server-ssh-key"
+    SSH_USER = "ubuntu"
+    BUILD_DIR = "/home/ubuntu/build/royawl-base"
   }
 
   stages {
@@ -25,50 +29,38 @@ pipeline {
           }
         }
 
-        stage('Delete Existing Base Image') {
+        // Jenkins (AWS) is arm64 and the server is x86_64; qemu emulation crashed before,
+        // so the base image is built natively on the server, where the service images
+        // (royawl-api, royawl-job) are built FROM it.
+        stage('Docker Image Create (on server)') {
           steps {
-            script {
-              // Removes the old base image layer if present to ensure a fresh build context
-              sh "docker rmi -f ${IMAGE_NAME} || true"
-              sh "docker container prune -f"
-              sh "docker image prune -f"
-              sh "docker builder prune -f"
-            }
-          }
-        }
-
-        stage('Docker Image Create') {
-          steps {
-            script {
-              // Builds the new arm64 base image (native on the Graviton Jenkins; the test VM is arm64 too) and loads it into the local Docker daemon
+            sshagent(credentials: ["${env.SSH_CRED_ID}"]) {
+              sh "ssh -o StrictHostKeyChecking=no ${SSH_USER}@${REMOTE_IP} 'rm -rf ${BUILD_DIR} && mkdir -p ${BUILD_DIR}'"
+              sh "scp -o StrictHostKeyChecking=no Dockerfile ${SSH_USER}@${REMOTE_IP}:${BUILD_DIR}/Dockerfile"
               // --pull fetches the latest eclipse-temurin:21-jdk instead of a cached copy
-              sh "docker buildx build --pull --platform linux/arm64 -t ${IMAGE_NAME} --load ."
+              sh "ssh -o StrictHostKeyChecking=no ${SSH_USER}@${REMOTE_IP} 'docker build --pull -t ${IMAGE_NAME} ${BUILD_DIR}'"
             }
           }
         }
 
         stage('Verify Base Image') {
           steps {
-            script {
+            sshagent(credentials: ["${env.SSH_CRED_ID}"]) {
               // Fails the build if any tool required by downstream services is missing
               sh """
-                docker run --rm --platform linux/arm64 --entrypoint sh ${IMAGE_NAME} -c '
+                ssh -T -o StrictHostKeyChecking=no ${SSH_USER}@${REMOTE_IP} << 'EOF'
                   set -e
-                  java -version
-                  mysqldump --version
-                  ffmpeg -version | head -n 1
-                  ls /usr/lib/jni/libopencv_java*.so
-                '
+                  docker run --rm --entrypoint sh ${IMAGE_NAME} -c '
+                    set -e
+                    java -version
+                    mysqldump --version
+                    ffmpeg -version | head -n 1
+                    ls /usr/lib/jni/libopencv_java*.so
+                  '
+                  # Removes leftover intermediate layers without affecting tagged images
+                  docker image prune -f
+EOF
               """
-            }
-          }
-        }
-
-        stage('Cleanup Dangling Layers') {
-          steps {
-            script {
-              // Removes leftover intermediate build artifacts without affecting active/tagged images
-              sh "docker image prune -f"
             }
           }
         }
