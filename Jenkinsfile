@@ -54,6 +54,7 @@ pipeline {
                     set -e
                     java -version
                     mysqldump --version
+                    ffprobe -version | head -n 1
                   '
                   # Removes leftover intermediate layers without affecting tagged images
                   docker image prune -f
